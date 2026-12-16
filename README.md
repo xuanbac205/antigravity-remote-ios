@@ -19,15 +19,9 @@ Nhờ sử dụng nhân Gecko hiện đại thay cho WebKit cũ đi kèm iOS 16.
 
 ---
 
-## Cài đặt trên iOS 16.3
+## Cài đặt trên iOS 16.3 (TrollStore)
 
-Tải trực tiếp file từ trang [Releases](https://github.com/xuanbac205/antigravity-remote-ios/releases/latest):
-
-| Phương pháp cài đặt | Phiên bản iOS | File tải về | Ghi chú |
-| --- | --- | --- | --- |
-| **TrollStore** *(Khuyên dùng)* | iOS 14 – 16.6.1, 17.0 | `AntigravityRemote-TrollStore.tipa` | Cài vĩnh viễn, **tự động bật JIT** cho hiệu năng tối đa |
-| **AltStore / SideStore** | iOS 13+ (lưu ý extension) | `AntigravityRemote.ipa` | Chọn **Keep App Extensions** khi cài |
-| **Jailbreak** | iOS 13 – 14 / libhooker | `AntigravityRemote-Jailbroken.ipa` | Tắt tweak injection (Choicy) cho app và helper |
+Tải trực tiếp file `AntigravityRemote-TrollStore.tipa` từ trang [Releases](https://github.com/xuanbac205/antigravity-remote-ios/releases/latest) (hỗ trợ TrollStore trên iOS 14 – 16.6.1, 17.0; cài vĩnh viễn và **tự động bật JIT** cho hiệu năng tối đa).
 
 ### Cài nhanh 1 chạm qua TrollStore
 Mở link sau bằng Safari trên iPhone/iPad đã cài TrollStore (bật *URL Scheme Enabled* trong cài đặt TrollStore):

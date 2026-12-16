@@ -18,12 +18,8 @@ concurrency:
 
 jobs:
   build:
-    name: Build (${{ matrix.variant }})
+    name: Build TrollStore (.tipa)
     runs-on: xcode-27
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [standard, nojemalloc]
     defaults:
       run:
         shell: bash
@@ -68,7 +64,7 @@ jobs:
         run: ./tools/development/build-deps.sh
 
       - name: Prepare prebuilt Gecko 162 runtime
-        run: ./tools/ci/prepare-prebuilt-gecko.sh "${{ matrix.variant }}"
+        run: ./tools/ci/prepare-prebuilt-gecko.sh standard
 
       - name: Install ldid
         run: brew install ldid
@@ -76,40 +72,14 @@ jobs:
       - name: Build Antigravity archive
         run: ./tools/release/build-app.sh --no-signing
 
-      - name: Package AntigravityRemote.ipa and AntigravityRemote-TrollStore.tipa
-        if: ${{ matrix.variant == 'standard' }}
-        run: |
-          ./tools/release/create-ipa.sh
-          ./tools/release/create-ipa.sh --trollstore
-
-      - name: Package AntigravityRemote-Jailbroken.ipa
-        if: ${{ matrix.variant == 'nojemalloc' }}
-        run: ./tools/release/create-ipa.sh --jailbroken
-
-      - name: Upload AntigravityRemote.ipa
-        if: ${{ matrix.variant == 'standard' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: AntigravityRemote.ipa
-          path: dist/AntigravityRemote.ipa
-          if-no-files-found: error
-          overwrite: true
+      - name: Package AntigravityRemote-TrollStore.tipa
+        run: ./tools/release/create-ipa.sh --trollstore
 
       - name: Upload AntigravityRemote-TrollStore.tipa
-        if: ${{ matrix.variant == 'standard' }}
         uses: actions/upload-artifact@v4
         with:
           name: AntigravityRemote-TrollStore.tipa
           path: dist/AntigravityRemote-TrollStore.tipa
-          if-no-files-found: error
-          overwrite: true
-
-      - name: Upload AntigravityRemote-Jailbroken.ipa
-        if: ${{ matrix.variant == 'nojemalloc' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: AntigravityRemote-Jailbroken.ipa
-          path: dist/AntigravityRemote-Jailbroken.ipa
           if-no-files-found: error
           overwrite: true
 
@@ -142,26 +112,24 @@ jobs:
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             TAG="${GITHUB_REF_NAME}"
           else
-            TAG="v1.0.0"
+            VERSION=$(sed -n 's/^CURRENT_VERSION = //p' browser/Configuration/Reynard.xcconfig | tr -d '[:space:]')
+            TAG="v${VERSION:-1.0.0}"
           fi
           TITLE="Antigravity Remote ${TAG} (Gecko 162)"
-          NOTES="Ứng dụng Antigravity Remote cho iOS 13+ (tối ưu cho iOS 16.3 TrollStore) chạy trên nhân Gecko 162.0.
+          NOTES="Ứng dụng Antigravity Remote cho iOS (tối ưu cho iOS 16.3 TrollStore) chạy trên nhân Gecko 162.0.
 
-          - **TrollStore (khuyên dùng cho iOS 16.3):** \`AntigravityRemote-TrollStore.tipa\`
-          - **AltStore / SideStore:** \`AntigravityRemote.ipa\`
-          - **Jailbreak cũ:** \`AntigravityRemote-Jailbroken.ipa\`"
+          - **TrollStore (iOS 14 – 16.6.1, 17.0):** \`AntigravityRemote-TrollStore.tipa\`"
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" \
               dist/AntigravityRemote-TrollStore.tipa \
-              dist/AntigravityRemote.ipa \
-              dist/AntigravityRemote-Jailbroken.ipa \
               --clobber
+            gh release edit "$TAG" \
+              --title "$TITLE" \
+              --notes "$NOTES"
           else
             gh release create "$TAG" \
               dist/AntigravityRemote-TrollStore.tipa \
-              dist/AntigravityRemote.ipa \
-              dist/AntigravityRemote-Jailbroken.ipa \
               --target "${GITHUB_SHA}" \
               --title "$TITLE" \
               --notes "$NOTES"
