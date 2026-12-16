@@ -1,0 +1,168 @@
+name: Build Antigravity Remote iOS
+
+on:
+  push:
+    branches:
+      - main
+      - 'feat/**'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build (${{ matrix.variant }})
+    runs-on: xcode-27
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [standard, nojemalloc]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '27.2'
+
+      - name: Install Rust for iOS
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Hash dependency toolchain for cache
+        id: toolchain
+        run: |
+          hash=$({
+            rustc -Vv
+            xcodebuild -version
+            xcrun --sdk iphoneos --show-sdk-build-version
+          } | shasum -a 256 | cut -d ' ' -f 1)
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+
+      - name: Restore cached third-party dependencies
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            browser/Reynard/ThirdParty/idevice/libidevice_ffi.a
+            browser/Reynard/ThirdParty/ZIPFoundation/libZIPFoundation.a
+            browser/Reynard/ThirdParty/ZIPFoundation/ZIPFoundation.swiftmodule
+          key: app-deps-${{ steps.toolchain.outputs.hash }}-${{ hashFiles('tools/development/build-deps.sh') }}
+
+      - name: Compile third-party dependencies
+        if: ${{ steps.deps.outputs.cache-hit != 'true' }}
+        run: ./tools/development/build-deps.sh
+
+      - name: Prepare prebuilt Gecko 162 runtime
+        run: ./tools/ci/prepare-prebuilt-gecko.sh "${{ matrix.variant }}"
+
+      - name: Install ldid
+        run: brew install ldid
+
+      - name: Build Antigravity archive
+        run: ./tools/release/build-app.sh --no-signing
+
+      - name: Package AntigravityRemote.ipa and AntigravityRemote-TrollStore.tipa
+        if: ${{ matrix.variant == 'standard' }}
+        run: |
+          ./tools/release/create-ipa.sh
+          ./tools/release/create-ipa.sh --trollstore
+
+      - name: Package AntigravityRemote-Jailbroken.ipa
+        if: ${{ matrix.variant == 'nojemalloc' }}
+        run: ./tools/release/create-ipa.sh --jailbroken
+
+      - name: Upload AntigravityRemote.ipa
+        if: ${{ matrix.variant == 'standard' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: AntigravityRemote.ipa
+          path: dist/AntigravityRemote.ipa
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Upload AntigravityRemote-TrollStore.tipa
+        if: ${{ matrix.variant == 'standard' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: AntigravityRemote-TrollStore.tipa
+          path: dist/AntigravityRemote-TrollStore.tipa
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Upload AntigravityRemote-Jailbroken.ipa
+        if: ${{ matrix.variant == 'nojemalloc' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: AntigravityRemote-Jailbroken.ipa
+          path: dist/AntigravityRemote-Jailbroken.ipa
+          if-no-files-found: error
+          overwrite: true
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' &&
+        (github.ref_name == 'main' || startsWith(github.ref_name, 'feat/') || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Verify packaged files
+        run: ls -lh dist/
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="v1.0.0"
+          fi
+          TITLE="Antigravity Remote ${TAG} (Gecko 162)"
+          NOTES="Ứng dụng Antigravity Remote cho iOS 13+ (tối ưu cho iOS 16.3 TrollStore) chạy trên nhân Gecko 162.0.
+
+          - **TrollStore (khuyên dùng cho iOS 16.3):** \`AntigravityRemote-TrollStore.tipa\`
+          - **AltStore / SideStore:** \`AntigravityRemote.ipa\`
+          - **Jailbreak cũ:** \`AntigravityRemote-Jailbroken.ipa\`"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              dist/AntigravityRemote-TrollStore.tipa \
+              dist/AntigravityRemote.ipa \
+              dist/AntigravityRemote-Jailbroken.ipa \
+              --clobber
+          else
+            gh release create "$TAG" \
+              dist/AntigravityRemote-TrollStore.tipa \
+              dist/AntigravityRemote.ipa \
+              dist/AntigravityRemote-Jailbroken.ipa \
+              --target "${GITHUB_SHA}" \
+              --title "$TITLE" \
+              --notes "$NOTES"
+          fi
