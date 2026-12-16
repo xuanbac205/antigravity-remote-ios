@@ -77,7 +77,7 @@ if [ "$BUILD_TYPE" = "--jailbroken" ]; then
 	# requires a paid Apple developer account because of using the free one we would have to replace the
 	# provisioning profile once every 7 days?). So this is a workaround for the issue where libhooker-based
 	# jailbreaks just refuse to load the adhoc signed dylib and cause the app to crash.
-	curl --location --output "Reynard-0.10.0.ipa" "https://github.com/minh-ton/reynard-browser/releases/download/0.10.0/Reynard.ipa" # 0.10.0 is the last one that is properly signed
+	curl -fsSL --retry 5 --retry-delay 4 --retry-all-errors --output "Reynard-0.10.0.ipa" "https://github.com/minh-ton/reynard-browser/releases/download/0.10.0/Reynard.ipa" # 0.10.0 is the last one that is properly signed
 	unzip -p "Reynard-0.10.0.ipa" "Payload/Reynard.app/Frameworks/libswift_Concurrency.dylib" > "Payload/Reynard.app/Frameworks/libswift_Concurrency.dylib"
 fi
 

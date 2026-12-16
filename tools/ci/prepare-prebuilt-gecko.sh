@@ -38,8 +38,28 @@ DEFAULT_THEME_DEST="$ROOT_DIR/engine/firefox/toolkit/mozapps/extensions/default-
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
+fetch_with_retry() {
+  local url="$1"
+  local dest="$2"
+  local attempt=1
+  local max_attempts=6
+  while (( attempt <= max_attempts )); do
+    if curl -fsSL --connect-timeout 20 --max-time 180 -o "$dest" "$url"; then
+      return 0
+    fi
+    if (( attempt == max_attempts )); then
+      echo "Failed to fetch ${url} after ${max_attempts} attempts" >&2
+      return 1
+    fi
+    local wait_secs=$(( attempt * 4 + (RANDOM % 5) ))
+    echo "Fetch failed for ${url} (attempt ${attempt}/${max_attempts}), retrying in ${wait_secs}s..." >&2
+    sleep "$wait_secs"
+    attempt=$((attempt + 1))
+  done
+}
+
 echo "Downloading prebuilt Gecko binaries from ${IPA_URL}..."
-curl -fsSL --retry 3 --retry-delay 2 -o "$TMP_DIR/reynard.ipa" "$IPA_URL"
+fetch_with_retry "$IPA_URL" "$TMP_DIR/reynard.ipa"
 
 echo "Extracting IPA..."
 unzip -q "$TMP_DIR/reynard.ipa" -d "$TMP_DIR/ipa"
@@ -102,11 +122,11 @@ mkdir -p "$PATCH_WORK/toolkit/xre" "$PATCH_WORK/widget/uikit" "$TMP_DIR/errgen"
 
 FF_RAW="https://raw.githubusercontent.com/mozilla-firefox/firefox/${FIREFOX_TAG}"
 echo "Fetching headers from Firefox ${FIREFOX_TAG}..."
-curl -fsSL --retry 3 -o "$PATCH_WORK/toolkit/xre/IOSBootstrap.h" "$FF_RAW/toolkit/xre/IOSBootstrap.h"
-curl -fsSL --retry 3 -o "$PATCH_WORK/widget/uikit/GeckoViewSwiftSupport.h" "$FF_RAW/widget/uikit/GeckoViewSwiftSupport.h"
-curl -fsSL --retry 3 -o "$GECKO_DIST/include/nsError.h" "$FF_RAW/xpcom/base/nsError.h"
-curl -fsSL --retry 3 -o "$GECKO_DIST/include/mozilla/Likely.h" "$FF_RAW/mfbt/Likely.h"
-curl -fsSL --retry 3 -o "$TMP_DIR/errgen/ErrorList.py" "$FF_RAW/xpcom/base/ErrorList.py"
+fetch_with_retry "$FF_RAW/toolkit/xre/IOSBootstrap.h" "$PATCH_WORK/toolkit/xre/IOSBootstrap.h"
+fetch_with_retry "$FF_RAW/widget/uikit/GeckoViewSwiftSupport.h" "$PATCH_WORK/widget/uikit/GeckoViewSwiftSupport.h"
+fetch_with_retry "$FF_RAW/xpcom/base/nsError.h" "$GECKO_DIST/include/nsError.h"
+fetch_with_retry "$FF_RAW/mfbt/Likely.h" "$GECKO_DIST/include/mozilla/Likely.h"
+fetch_with_retry "$FF_RAW/xpcom/base/ErrorList.py" "$TMP_DIR/errgen/ErrorList.py"
 
 patch -p1 -d "$PATCH_WORK" < "$ROOT_DIR/patches/toolkit/xre/IOSBootstrap.h.patch"
 patch -p1 -d "$PATCH_WORK" < "$ROOT_DIR/patches/widget/uikit/GeckoViewRuntimeSupport.h.patch"
