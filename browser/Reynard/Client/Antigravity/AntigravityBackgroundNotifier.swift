@@ -34,13 +34,6 @@ final class AntigravityBackgroundNotifier: NSObject, AddonMessageDelegate {
         super.init()
     }
     
-    deinit {
-        observers.forEach { NotificationCenter.default.removeObserver($0) }
-        observers.removeAll()
-        maxDurationWorkItem?.cancel()
-        endBackgroundGuardTask()
-    }
-    
     // MARK: - Runtime Setup
     
     func configureRuntimeSupport() {
