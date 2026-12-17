@@ -217,6 +217,10 @@ final class BrowserViewController: UIViewController {
         }
         
         RuntimePreferences.apply() // Gecko prefs
+        AntigravityBackgroundNotifier.shared.selectedSessionProvider = { [weak self] in
+            self?.tabManager.selectedTab?.session
+        }
+        AntigravityBackgroundNotifier.shared.configureRuntimeSupport()
         
         configureBrowserInterface()
         observeNotifications()
@@ -242,6 +246,7 @@ final class BrowserViewController: UIViewController {
             }
             
             await self.addonCoordinator.start()
+            await AntigravityBackgroundNotifier.shared.ensureBuiltInExtensionInstalled()
             if let session = self.tabManager.selectedTab?.session {
                 session.setAddonTabActive(true)
             }
@@ -938,6 +943,18 @@ final class BrowserViewController: UIViewController {
             name: AntigravityRemoteConfig.modeDidChangeNotification,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(antigravityKeepAliveDidChange),
+            name: AntigravityRemoteConfig.keepAliveDidChangeNotification,
+            object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(antigravityFocusSessionURL(_:)),
+            name: AntigravityRemoteConfig.focusSessionURLNotification,
+            object: nil
+        )
     }
     
     @objc private func newTabDisplayOptionDidChange() {
@@ -970,6 +987,27 @@ final class BrowserViewController: UIViewController {
         updateBrowserLayout(animated: true)
     }
     
+    @objc private func antigravityKeepAliveDidChange() {
+        refreshAntigravityFloatingControls()
+    }
+    
+    @objc private func antigravityFocusSessionURL(_ notification: Notification) {
+        guard let rawURL = notification.userInfo?["url"] as? String,
+              !rawURL.isEmpty else {
+            return
+        }
+        let tabs = tabManager.activeTabs
+        let matchingTab = tabs.first(where: { $0.url == rawURL })
+            ?? tabs.first(where: { tab in
+                guard let tabURL = tab.url else { return false }
+                return tabURL.hasPrefix(rawURL) || rawURL.hasPrefix(tabURL)
+            })
+            ?? tabs.first(where: { $0.url?.contains("antigravity.google.com") == true })
+        if let matchingTab, tabManager.selectedTab !== matchingTab {
+            tabManager.selectTab(matchingTab)
+        }
+    }
+    
     private func configureAntigravityFloatingControls() {
         antigravityFloatingButton.onTap = { [weak self] in
             self?.presentAntigravityControlSheet()
@@ -980,6 +1018,7 @@ final class BrowserViewController: UIViewController {
     func refreshAntigravityFloatingControls() {
         antigravityFloatingButton.isHidden = isShowingFullscreenMedia || tabOverview.isPresented
         antigravityFloatingButton.updateSessionCount(tabManager.activeTabs.count)
+        antigravityFloatingButton.updateKeepAliveActive(AntigravityRemoteConfig.isBackgroundKeepAliveEnabled)
         view.bringSubviewToFront(antigravityFloatingButton)
     }
     

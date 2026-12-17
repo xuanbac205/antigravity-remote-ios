@@ -11,6 +11,7 @@ Nhờ sử dụng nhân Gecko hiện đại thay cho WebKit cũ đi kèm iOS 16.
 - **Mở thẳng vào Antigravity Remote:** Vào app là mở ngay `https://antigravity.google.com/` ở chế độ toàn màn hình giống app native (ẩn thanh địa chỉ & toolbar thừa).
 - **Nút điều khiển nổi (Floating Pill):** Kéo thả tự do và tự dính sát cạnh màn hình, chạm để mở bảng điều khiển nhanh:
   - **Dán & Mở link `/remote-control`:** Nhận trực tiếp link `https://antigravity.google.com/r/...`, đường dẫn `/r/...`, hoặc link tunnel.
+  - **Chạy nền & Thông báo xong task:** Giữ Gecko chạy ngầm (audio im lặng `.mixWithOthers`, không ngắt nhạc đang nghe, tự ngắt sau 2 giờ để tiết kiệm pin) kết hợp WebExtension theo dõi trang `antigravity.google.com` — tự bắn thông báo iOS (Màn hình khóa / Banner + âm báo) khi Agent hoàn thành task hoặc cần bạn duyệt quyền, hỗ trợ cả **Remote Agents (cloud)** lẫn **Remote Control**.
   - **Chuyển nhanh Mobile ↔ Desktop UI:** Bật Desktop UI ngay trên iPhone/iPad để mở bảng **Overview (Interactive Terminal, Review Changes, Live Previews, Live Browser)**.
   - **Chuyển khung hiển thị:** Bật/tắt thanh công cụ trình duyệt truyền thống khi cần.
   - **Quản lý nhiều phiên & popup OAuth:** Chuyển nhanh giữa các tab/phiên đang mở hoặc tạo phiên mới.

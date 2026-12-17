@@ -9,9 +9,12 @@ import Foundation
 enum AntigravityRemoteConfig {
     static let homeURL = "https://antigravity.google.com/"
     static let modeDidChangeNotification = Notification.Name("AntigravityRemote.ModeDidChange")
+    static let keepAliveDidChangeNotification = Notification.Name("AntigravityRemote.KeepAliveDidChange")
+    static let focusSessionURLNotification = Notification.Name("AntigravityRemote.FocusSessionURL")
     
     private enum DefaultsKey {
         static let immersedAppMode = "antigravity.remote.immersedAppMode"
+        static let backgroundKeepAliveEnabled = "antigravity.remote.backgroundKeepAlive"
         static let floatingButtonYRatio = "antigravity.remote.floatingButtonYRatio"
         static let floatingButtonOnRight = "antigravity.remote.floatingButtonOnRight"
     }
@@ -26,6 +29,19 @@ enum AntigravityRemoteConfig {
         set {
             UserDefaults.standard.set(newValue, forKey: DefaultsKey.immersedAppMode)
             NotificationCenter.default.post(name: modeDidChangeNotification, object: nil)
+        }
+    }
+    
+    static var isBackgroundKeepAliveEnabled: Bool {
+        get {
+            guard UserDefaults.standard.object(forKey: DefaultsKey.backgroundKeepAliveEnabled) != nil else {
+                return true
+            }
+            return UserDefaults.standard.bool(forKey: DefaultsKey.backgroundKeepAliveEnabled)
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: DefaultsKey.backgroundKeepAliveEnabled)
+            NotificationCenter.default.post(name: keepAliveDidChangeNotification, object: nil)
         }
     }
     

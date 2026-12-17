@@ -198,6 +198,18 @@ final class SitePermissionStore {
         }
     }
     
+    func ensureDefaultAllowed(_ permission: SitePermission, host: String) {
+        let host = URLUtils.normalizedHost(host) ?? ""
+        guard !host.isEmpty else {
+            return
+        }
+        stateQueue.async {
+            if self.actionLocked(for: permission, host: host) == nil {
+                _ = self.upsertActionLocked(.allowed, for: permission, host: host, updatedAt: Date())
+            }
+        }
+    }
+    
     func removeAction(for permission: SitePermission, host: String, session: GeckoSession) {
         let host = URLUtils.normalizedHost(host) ?? ""
         stateQueue.sync {

@@ -14,6 +14,7 @@ final class WebNotificationController: NSObject, GeckoWebNotificationDelegate, U
     private let notificationCenter = UNUserNotificationCenter.current()
     private var notifications: [String: WebNotification] = [:]
     private(set) var authorizationStatus: UNAuthorizationStatus = .notDetermined
+    private(set) var lastWebNotificationAt: Date = .distantPast
     
     // MARK: - Lifecycle
     
@@ -31,17 +32,69 @@ final class WebNotificationController: NSObject, GeckoWebNotificationDelegate, U
         }
     }
     
+    func requestAuthorizationIfNeeded(completion: ((Bool) -> Void)? = nil) {
+        notificationCenter.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            self.refreshAuthorizationStatus()
+            DispatchQueue.main.async {
+                completion?(granted)
+            }
+        }
+    }
+    
+    func postLocalNotification(
+        title: String,
+        subtitle: String? = nil,
+        body: String,
+        delaySeconds: TimeInterval = 0,
+        identifier: String = "antigravity.local.\(UUID().uuidString)",
+        userInfo: [AnyHashable: Any] = [:],
+        completion: ((Bool) -> Void)? = nil
+    ) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        if let subtitle, !subtitle.isEmpty {
+            content.subtitle = subtitle
+        }
+        content.body = body
+        content.sound = .default
+        content.userInfo = userInfo
+        
+        let trigger: UNNotificationTrigger? = delaySeconds > 0
+            ? UNTimeIntervalNotificationTrigger(timeInterval: delaySeconds, repeats: false)
+            : nil
+        let request = UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
+        
+        requestAuthorizationIfNeeded { granted in
+            guard granted else {
+                completion?(false)
+                return
+            }
+            
+            self.notificationCenter.add(request) { error in
+                DispatchQueue.main.async {
+                    completion?(error == nil)
+                }
+            }
+        }
+    }
+    
     // MARK: - GeckoWebNotificationDelegate
     
     func showNotification(_ notification: WebNotification) {
+        lastWebNotificationAt = Date()
+        
         let content = UNMutableNotificationContent()
         content.title = notification.title
         content.subtitle = notification.source
         content.body = notification.text
         content.sound = notification.silent ? nil : .default
+        if let host = URL(string: notification.source)?.host,
+           host.contains("antigravity.google.com") {
+            content.userInfo = ["antigravitySessionURL": notification.source]
+        }
         let request = UNNotificationRequest(identifier: notification.tag, content: content, trigger: nil)
         
-        notificationCenter.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+        notificationCenter.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             self.refreshAuthorizationStatus()
             
             guard granted else {
@@ -90,8 +143,16 @@ final class WebNotificationController: NSObject, GeckoWebNotificationDelegate, U
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let tag = response.notification.request.identifier
+        let targetURLString = response.notification.request.content.userInfo["antigravitySessionURL"] as? String
         DispatchQueue.main.async {
             self.notifications.removeValue(forKey: tag)?.click()
+            if let targetURLString, !targetURLString.isEmpty {
+                NotificationCenter.default.post(
+                    name: AntigravityRemoteConfig.focusSessionURLNotification,
+                    object: nil,
+                    userInfo: ["url": targetURLString]
+                )
+            }
             completionHandler()
         }
     }

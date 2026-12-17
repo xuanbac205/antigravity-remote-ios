@@ -5,6 +5,7 @@
 
 import GeckoView
 import UIKit
+import UserNotifications
 
 // MARK: - Draggable Floating Control Button
 
@@ -49,6 +50,18 @@ final class AntigravityFloatingButton: UIView {
         return label
     }()
     
+    private let keepAliveDot: UIView = {
+        let dot = UIView()
+        dot.translatesAutoresizingMaskIntoConstraints = false
+        dot.backgroundColor = .systemGreen
+        dot.layer.cornerRadius = 4.5
+        dot.layer.borderWidth = 1.5
+        dot.layer.borderColor = UIColor(red: 0.06, green: 0.09, blue: 0.18, alpha: 1.0).cgColor
+        dot.isHidden = true
+        dot.isUserInteractionEnabled = false
+        return dot
+    }()
+    
     private var idleWorkItem: DispatchWorkItem?
     private var isDragging = false
     private var panStartCenter: CGPoint = .zero
@@ -57,6 +70,7 @@ final class AntigravityFloatingButton: UIView {
         super.init(frame: CGRect(x: 0, y: 0, width: UX.buttonSize, height: UX.buttonSize))
         configureUI()
         configureGestures()
+        updateKeepAliveActive(AntigravityRemoteConfig.isBackgroundKeepAliveEnabled)
         scheduleIdleFade()
     }
     
@@ -79,6 +93,7 @@ final class AntigravityFloatingButton: UIView {
         addSubview(blurView)
         addSubview(iconView)
         addSubview(badgeLabel)
+        addSubview(keepAliveDot)
         
         NSLayoutConstraint.activate([
             blurView.topAnchor.constraint(equalTo: topAnchor),
@@ -93,6 +108,11 @@ final class AntigravityFloatingButton: UIView {
             badgeLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: 2),
             badgeLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 16),
             badgeLabel.heightAnchor.constraint(equalToConstant: 16),
+            
+            keepAliveDot.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -1),
+            keepAliveDot.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -1),
+            keepAliveDot.widthAnchor.constraint(equalToConstant: 9),
+            keepAliveDot.heightAnchor.constraint(equalToConstant: 9),
         ])
         
         accessibilityLabel = "Antigravity Remote Controls"
@@ -114,6 +134,10 @@ final class AntigravityFloatingButton: UIView {
         } else {
             badgeLabel.isHidden = true
         }
+    }
+    
+    func updateKeepAliveActive(_ active: Bool) {
+        keepAliveDot.isHidden = !active
     }
     
     func updateLayout(in containerView: UIView) {
@@ -280,6 +304,9 @@ final class AntigravityControlSheetViewController: UIViewController, UITextField
     private let desktopToggleBadge = UILabel()
     private let modeToggleSubtitle = UILabel()
     private let modeToggleBadge = UILabel()
+    private let keepAliveToggleSubtitle = UILabel()
+    private let keepAliveToggleBadge = UILabel()
+    private let testNotificationButton = UIButton(type: .system)
     
     init(browser: BrowserViewController) {
         self.browser = browser
@@ -307,6 +334,11 @@ final class AntigravityControlSheetViewController: UIViewController, UITextField
         reloadDynamicState()
     }
     
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        reloadDynamicState()
+    }
+    
     private func configureLayout() {
         view.addSubview(scrollView)
         scrollView.addSubview(contentStack)
@@ -328,6 +360,7 @@ final class AntigravityControlSheetViewController: UIViewController, UITextField
         contentStack.addArrangedSubview(makeHeaderView())
         contentStack.addArrangedSubview(makeNavigationRow())
         contentStack.addArrangedSubview(makeQuickConnectCard())
+        contentStack.addArrangedSubview(makeBackgroundNotificationCard())
         contentStack.addArrangedSubview(makeModeTogglesCard())
         contentStack.addArrangedSubview(makeSessionsCard())
         contentStack.addArrangedSubview(makeEngineSettingsCard())
@@ -444,6 +477,40 @@ final class AntigravityControlSheetViewController: UIViewController, UITextField
         buttonRow.spacing = 8
         
         let stack = UIStackView(arrangedSubviews: [title, urlTextField, buttonRow])
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.axis = .vertical
+        stack.spacing = 10
+        
+        card.addSubview(stack)
+        pinStack(stack, inside: card)
+        return card
+    }
+    
+    private func makeBackgroundNotificationCard() -> UIView {
+        let card = makeCardContainer()
+        
+        let keepAliveRow = makeToggleRow(
+            title: "Chạy nền & Thông báo xong task",
+            subtitleLabel: keepAliveToggleSubtitle,
+            badgeLabel: keepAliveToggleBadge,
+            symbol: "bell.badge.fill",
+            action: #selector(toggleKeepAliveTapped)
+        )
+        
+        let separator = UIView()
+        separator.backgroundColor = .separator
+        separator.heightAnchor.constraint(equalToConstant: 0.5).isActive = true
+        
+        testNotificationButton.setImage(UIImage(systemName: "bell.and.waves.left.and.right"), for: .normal)
+        testNotificationButton.setTitle("  Gửi thử thông báo (khóa màn chờ 3s)", for: .normal)
+        testNotificationButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
+        testNotificationButton.backgroundColor = .tertiarySystemGroupedBackground
+        testNotificationButton.tintColor = .systemBlue
+        testNotificationButton.layer.cornerRadius = 10
+        testNotificationButton.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        testNotificationButton.addTarget(self, action: #selector(sendTestNotificationTapped), for: .touchUpInside)
+        
+        let stack = UIStackView(arrangedSubviews: [keepAliveRow, separator, testNotificationButton])
         stack.translatesAutoresizingMaskIntoConstraints = false
         stack.axis = .vertical
         stack.spacing = 10
@@ -653,6 +720,20 @@ final class AntigravityControlSheetViewController: UIViewController, UITextField
         modeToggleBadge.text = isImmersed ? "  Fullscreen  " : "  Toolbar  "
         modeToggleBadge.backgroundColor = isImmersed ? .systemTeal : .systemGray
         
+        if WebNotificationController.shared.authorizationStatus == .denied {
+            keepAliveToggleSubtitle.text = "Quyền thông báo iOS đang tắt — chạm để mở Cài đặt"
+            keepAliveToggleBadge.text = "  Chưa cấp quyền  "
+            keepAliveToggleBadge.backgroundColor = .systemOrange
+        } else if AntigravityRemoteConfig.isBackgroundKeepAliveEnabled {
+            keepAliveToggleSubtitle.text = "Giữ Gecko chạy ngầm, tự báo khi Agent xong (tối đa 2h)"
+            keepAliveToggleBadge.text = "  Đang bật  "
+            keepAliveToggleBadge.backgroundColor = .systemGreen
+        } else {
+            keepAliveToggleSubtitle.text = "Đang tắt — iOS sẽ tạm dừng web khi ẩn app"
+            keepAliveToggleBadge.text = "  Đang tắt  "
+            keepAliveToggleBadge.backgroundColor = .systemGray
+        }
+        
         rebuildSessionsList()
     }
     
@@ -805,6 +886,59 @@ final class AntigravityControlSheetViewController: UIViewController, UITextField
     @objc private func toggleImmersedModeTapped() {
         AntigravityRemoteConfig.isImmersedAppMode.toggle()
         reloadDynamicState()
+    }
+    
+    @objc private func toggleKeepAliveTapped() {
+        if WebNotificationController.shared.authorizationStatus == .denied {
+            presentNotificationDeniedAlert()
+            return
+        }
+        
+        let newValue = !AntigravityRemoteConfig.isBackgroundKeepAliveEnabled
+        AntigravityRemoteConfig.isBackgroundKeepAliveEnabled = newValue
+        if newValue {
+            WebNotificationController.shared.requestAuthorizationIfNeeded { [weak self] _ in
+                self?.reloadDynamicState()
+            }
+        }
+        reloadDynamicState()
+    }
+    
+    @objc private func sendTestNotificationTapped() {
+        if WebNotificationController.shared.authorizationStatus == .denied {
+            presentNotificationDeniedAlert()
+            return
+        }
+        
+        testNotificationButton.isEnabled = false
+        AntigravityBackgroundNotifier.shared.sendTestNotification { [weak self] ok in
+            guard let self else {
+                return
+            }
+            self.reloadDynamicState()
+            self.testNotificationButton.isEnabled = true
+            let originalTitle = "  Gửi thử thông báo (khóa màn chờ 3s)"
+            self.testNotificationButton.setTitle(
+                ok ? "  Đã hẹn! Khóa màn hình chờ 3s..." : "  Chưa cấp quyền thông báo iOS",
+                for: .normal
+            )
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in
+                self?.testNotificationButton.setTitle(originalTitle, for: .normal)
+            }
+        }
+    }
+    
+    private func presentNotificationDeniedAlert() {
+        let alert = UIAlertController(
+            title: "Thông báo iOS đang bị tắt",
+            message: "Hãy vào Cài đặt > Antigravity > Thông báo và bật Cho phép thông báo để nhận cảnh báo khi Agent chạy xong.",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "Mở Cài đặt", style: .default) { _ in
+            SiteSettingsUtils.openAppSettings()
+        })
+        alert.addAction(UIAlertAction(title: "Đóng", style: .cancel))
+        present(alert, animated: true)
     }
     
     @objc private func newSessionTapped() {

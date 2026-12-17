@@ -21,12 +21,14 @@ final class SessionManager {
     let universalLinkManager = UniversalLinkManager()
     let trackingProtection: TrackingProtectionManager
     
+    private var allOpenSessions: [ObjectIdentifier: GeckoSession] = [:]
     private var sessionsRequestedActive: [ObjectIdentifier: GeckoSession] = [:]
     private var formDataPriorityTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
     private var pageBackgroundColors: [ObjectIdentifier: UIColor] = [:]
     private var isApplicationForeground = true
     private(set) var isApplicationActive = true
     private var sessionStateBackgroundTask = UIBackgroundTaskIdentifier.invalid
+    private var keepAliveObserver: NSObjectProtocol?
     
     var isForeground: Bool {
         return isApplicationForeground
@@ -42,6 +44,20 @@ final class SessionManager {
         self.tabStore = tabStore
         self.permissionStore = permissionStore
         self.trackingProtection = trackingProtection
+        
+        keepAliveObserver = NotificationCenter.default.addObserver(
+            forName: AntigravityRemoteConfig.keepAliveDidChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.refreshBackgroundSessionStates()
+        }
+    }
+    
+    deinit {
+        if let keepAliveObserver {
+            NotificationCenter.default.removeObserver(keepAliveObserver)
+        }
     }
     
     // MARK: - Session Creation
@@ -63,6 +79,7 @@ final class SessionManager {
         
         if case let .immediate(windowID) = opening {
             session.open(windowId: windowID)
+            allOpenSessions[ObjectIdentifier(session)] = session
             deactivate(session)
         }
         return session
@@ -80,6 +97,7 @@ final class SessionManager {
         session.printDelegate = delegates.print
         session.selectionActionDelegate = delegates.selectionAction
         session.mediaSessionDelegate = delegates.mediaSession
+        AntigravityBackgroundNotifier.shared.registerMessageHandlers(for: session)
     }
     
     func adopt(
@@ -88,6 +106,9 @@ final class SessionManager {
         url: String,
         delegates: SessionDelegates
     ) {
+        if session.isOpen() {
+            allOpenSessions[ObjectIdentifier(session)] = session
+        }
         deactivate(session)
         bindDelegates(to: session, delegates: delegates)
         updateSettings(of: session, for: url, tabID: tabID)
@@ -97,16 +118,20 @@ final class SessionManager {
     
     func open(_ session: GeckoSession, windowID: String? = nil) {
         session.open(windowId: windowID)
+        allOpenSessions[ObjectIdentifier(session)] = session
     }
     
     func activate(_ session: GeckoSession) {
         guard session.isOpen() else {
             return
         }
+        allOpenSessions[ObjectIdentifier(session)] = session
         formDataPriorityTasks.removeValue(forKey: ObjectIdentifier(session))?.cancel()
         sessionsRequestedActive[ObjectIdentifier(session)] = session
-        session.setActive(isApplicationForeground)
+        let keepAlive = AntigravityRemoteConfig.isBackgroundKeepAliveEnabled
+        session.setActive(isApplicationForeground || keepAlive)
         session.setFocused(true)
+        session.setPriorityHint(!isApplicationForeground && keepAlive)
     }
     
     func deactivate(_ session: GeckoSession) {
@@ -114,11 +139,17 @@ final class SessionManager {
         guard session.isOpen() else {
             return
         }
+        let keepAlive = AntigravityRemoteConfig.isBackgroundKeepAliveEnabled
         session.setFocused(false)
         session.setActive(false)
         
-        if wasActive {
+        if keepAlive {
+            formDataPriorityTasks.removeValue(forKey: ObjectIdentifier(session))?.cancel()
+            session.setPriorityHint(true)
+        } else if wasActive {
             prioritizeIfContainsFormData(session)
+        } else {
+            session.setPriorityHint(false)
         }
     }
     
@@ -163,6 +194,9 @@ final class SessionManager {
         delegates: SessionDelegates
     ) {
         let identifier = ObjectIdentifier(session)
+        if session.isOpen() {
+            allOpenSessions[identifier] = session
+        }
         pageBackgroundColors[identifier] = handoff.pageBackgroundColor
         sessionSettings.websiteMode.restoreWebsiteOverrides(handoff.websiteModeOverrides, for: tabID)
         bindDelegates(to: session, delegates: delegates)
@@ -179,8 +213,17 @@ final class SessionManager {
             return
         }
         isApplicationForeground = isForeground
-        for session in sessionsRequestedActive.values {
-            session.setActive(isForeground)
+        refreshBackgroundSessionStates()
+    }
+    
+    private func refreshBackgroundSessionStates() {
+        let keepAlive = AntigravityRemoteConfig.isBackgroundKeepAliveEnabled
+        for session in sessionsRequestedActive.values where session.isOpen() {
+            session.setActive(isApplicationForeground || keepAlive)
+            session.setPriorityHint(!isApplicationForeground && keepAlive)
+        }
+        for (identifier, session) in allOpenSessions where sessionsRequestedActive[identifier] == nil && session.isOpen() {
+            session.setPriorityHint(keepAlive)
         }
     }
     
@@ -234,11 +277,16 @@ final class SessionManager {
     // MARK: - Session Cleanup
     
     func close(_ session: GeckoSession) {
+        let identifier = ObjectIdentifier(session)
         deactivate(session)
-        formDataPriorityTasks.removeValue(forKey: ObjectIdentifier(session))?.cancel()
+        allOpenSessions.removeValue(forKey: identifier)
+        formDataPriorityTasks.removeValue(forKey: identifier)?.cancel()
         trackingProtection.removeSession(session)
         permissionStore.removePrivateActions(for: session)
-        pageBackgroundColors.removeValue(forKey: ObjectIdentifier(session))
+        pageBackgroundColors.removeValue(forKey: identifier)
+        if session.isOpen() {
+            session.setPriorityHint(false)
+        }
         session.close()
     }
     

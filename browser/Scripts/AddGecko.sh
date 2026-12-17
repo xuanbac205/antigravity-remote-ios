@@ -36,5 +36,15 @@ mkdir -p "${GECKOVIEW_FW_FRAMEWORKS}/default-theme"
 cp -RfL "${DEFAULT_THEME_SRC}/" "${GECKOVIEW_FW_FRAMEWORKS}/default-theme/"
 echo "resource default-theme file:default-theme/" >> "${GECKOVIEW_FW_FRAMEWORKS}/chrome.manifest"
 
+# built-in Antigravity monitor WebExtension (served at resource://android/antigravitymonitor/)
+ANTIGRAVITY_MONITOR_SRC="${SRCROOT}/WebExtensions/antigravitymonitor"
+if [ -d "${ANTIGRAVITY_MONITOR_SRC}" ]; then
+	mkdir -p "${GECKOVIEW_FW_FRAMEWORKS}/android-resources/antigravitymonitor"
+	rsync -a --delete "${ANTIGRAVITY_MONITOR_SRC}/" "${GECKOVIEW_FW_FRAMEWORKS}/android-resources/antigravitymonitor/"
+	if ! grep -qxF "resource android file:android-resources/" "${GECKOVIEW_FW_FRAMEWORKS}/chrome.manifest" 2>/dev/null; then
+		echo "resource android file:android-resources/" >> "${GECKOVIEW_FW_FRAMEWORKS}/chrome.manifest"
+	fi
+fi
+
 # sign the GeckoView.framework
 codesign --force --sign "${SIGN_IDENTITY}" "${GECKOVIEW_FW}"
