@@ -13,7 +13,7 @@ final class AntigravityBackgroundNotifier: NSObject, AddonMessageDelegate {
     static let shared = AntigravityBackgroundNotifier()
     
     private static let extensionID = "antigravity-monitor@antigravity.remote"
-    private static let extensionLocation = "resource://android/antigravitymonitor/"
+    private static let extensionLocation = "resource://app/extensions/antigravitymonitor/"
     private static let nativeAppName = "antigravityMonitor"
     private static let maxContinuousBackgroundDuration: TimeInterval = 2 * 60 * 60
     private static let notificationDeduplicationWindow: TimeInterval = 4.5
@@ -82,7 +82,7 @@ final class AntigravityBackgroundNotifier: NSObject, AddonMessageDelegate {
             }
             NotificationCenter.default.post(name: AntigravityRemoteConfig.keepAliveDidChangeNotification, object: nil)
         } catch {
-            extensionStatusText = "Lỗi cài extension"
+            extensionStatusText = "Lỗi cài extension: \(String("\(error)".prefix(48)))"
             NotificationCenter.default.post(name: AntigravityRemoteConfig.keepAliveDidChangeNotification, object: nil)
             NSLog("Failed to install Antigravity monitor extension: %@", "\(error)")
         }

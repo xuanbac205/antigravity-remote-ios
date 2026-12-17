@@ -36,14 +36,25 @@ mkdir -p "${GECKOVIEW_FW_FRAMEWORKS}/default-theme"
 cp -RfL "${DEFAULT_THEME_SRC}/" "${GECKOVIEW_FW_FRAMEWORKS}/default-theme/"
 echo "resource default-theme file:default-theme/" >> "${GECKOVIEW_FW_FRAMEWORKS}/chrome.manifest"
 
-# built-in Antigravity monitor WebExtension (served at resource://android/antigravitymonitor/)
+# built-in Antigravity monitor WebExtension (served at resource://app/extensions/antigravitymonitor/)
 ANTIGRAVITY_MONITOR_SRC="${SRCROOT}/WebExtensions/antigravitymonitor"
 if [ -d "${ANTIGRAVITY_MONITOR_SRC}" ]; then
-	mkdir -p "${GECKOVIEW_FW_FRAMEWORKS}/android-resources/antigravitymonitor"
-	rsync -a --delete "${ANTIGRAVITY_MONITOR_SRC}/" "${GECKOVIEW_FW_FRAMEWORKS}/android-resources/antigravitymonitor/"
-	if ! grep -qxF "resource android file:android-resources/" "${GECKOVIEW_FW_FRAMEWORKS}/chrome.manifest" 2>/dev/null; then
-		echo "resource android file:android-resources/" >> "${GECKOVIEW_FW_FRAMEWORKS}/chrome.manifest"
-	fi
+	mkdir -p "${GECKOVIEW_FW_FRAMEWORKS}/extensions/antigravitymonitor"
+	rsync -a --delete "${ANTIGRAVITY_MONITOR_SRC}/" "${GECKOVIEW_FW_FRAMEWORKS}/extensions/antigravitymonitor/"
+	python3 - "${GECKOVIEW_FW_FRAMEWORKS}/modules/GeckoViewWebExtension.sys.mjs" <<'PY'
+import sys
+path = sys.argv[1]
+with open(path, "r", encoding="utf-8") as fh:
+    content = fh.read()
+target = 'uri.spec === "resource://app/extensions/readerview/";'
+allowed = 'uri.spec === "resource://app/extensions/readerview/" || uri.spec === "resource://app/extensions/antigravitymonitor/";'
+if allowed not in content:
+    if target not in content:
+        raise SystemExit("Expected readerview built-in check not found in GeckoViewWebExtension.sys.mjs")
+    content = content.replace(target, allowed, 1)
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(content)
+PY
 fi
 
 # sign the GeckoView.framework
