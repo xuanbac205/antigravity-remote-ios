@@ -16,9 +16,12 @@ final class AntigravityBackgroundNotifier: NSObject, AddonMessageDelegate {
     private static let extensionLocation = "resource://android/antigravitymonitor/"
     private static let nativeAppName = "antigravityMonitor"
     private static let maxContinuousBackgroundDuration: TimeInterval = 2 * 60 * 60
-    private static let notificationDeduplicationWindow: TimeInterval = 6.0
+    private static let notificationDeduplicationWindow: TimeInterval = 4.5
     
     var selectedSessionProvider: (() -> GeckoSession?)?
+    
+    private(set) var isMonitorConnected = false
+    private(set) var extensionStatusText = "Đang khởi tạo..."
     
     private var isRuntimeConfigured = false
     private var isExtensionInstalled = false
@@ -74,7 +77,13 @@ final class AntigravityBackgroundNotifier: NSObject, AddonMessageDelegate {
                 id: Self.extensionID
             )
             isExtensionInstalled = true
+            if !isMonitorConnected {
+                extensionStatusText = "Extension sẵn sàng"
+            }
+            NotificationCenter.default.post(name: AntigravityRemoteConfig.keepAliveDidChangeNotification, object: nil)
         } catch {
+            extensionStatusText = "Lỗi cài extension"
+            NotificationCenter.default.post(name: AntigravityRemoteConfig.keepAliveDidChangeNotification, object: nil)
             NSLog("Failed to install Antigravity monitor extension: %@", "\(error)")
         }
     }
@@ -296,15 +305,28 @@ final class AntigravityBackgroundNotifier: NSObject, AddonMessageDelegate {
             return nil
         }
         
-        guard (payload["event"] as? String) == "turnFinished",
-              AntigravityRemoteConfig.isBackgroundKeepAliveEnabled else {
+        let eventName = payload["event"] as? String
+        if eventName == "monitorReady" {
+            if !isMonitorConnected {
+                isMonitorConnected = true
+                extensionStatusText = "Đã kết nối Antigravity ✓"
+                NotificationCenter.default.post(name: AntigravityRemoteConfig.keepAliveDidChangeNotification, object: nil)
+            }
+            return ["ok": true]
+        }
+        
+        guard eventName == "turnFinished" else {
             return ["ignored": true]
         }
         
-        let isAppInForeground = UIApplication.shared.applicationState == .active
-        let isDifferentSession = sender.session !== selectedSessionProvider?()
-        guard !isAppInForeground || isDifferentSession else {
-            return ["ignored": "active_foreground_session"]
+        if !isMonitorConnected {
+            isMonitorConnected = true
+            extensionStatusText = "Đã kết nối Antigravity ✓"
+            NotificationCenter.default.post(name: AntigravityRemoteConfig.keepAliveDidChangeNotification, object: nil)
+        }
+        
+        guard AntigravityRemoteConfig.isBackgroundKeepAliveEnabled else {
+            return ["ignored": "disabled"]
         }
         
         let now = Date()

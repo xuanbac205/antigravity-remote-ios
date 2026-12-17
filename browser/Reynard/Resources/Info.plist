@@ -44,6 +44,8 @@
 		<string>fetch</string>
 		<string>processing</string>
 	</array>
+	<key>SBAppUsesLocalNotifications</key>
+	<true/>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>UIViewControllerBasedStatusBarAppearance</key>

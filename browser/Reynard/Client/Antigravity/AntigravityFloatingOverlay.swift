@@ -725,7 +725,10 @@ final class AntigravityControlSheetViewController: UIViewController, UITextField
             keepAliveToggleBadge.text = "  Chưa cấp quyền  "
             keepAliveToggleBadge.backgroundColor = .systemOrange
         } else if AntigravityRemoteConfig.isBackgroundKeepAliveEnabled {
-            keepAliveToggleSubtitle.text = "Giữ Gecko chạy ngầm, tự báo khi Agent xong (tối đa 2h)"
+            let monitorStatus = AntigravityBackgroundNotifier.shared.isMonitorConnected
+                ? "Đã kết nối trang ✓"
+                : AntigravityBackgroundNotifier.shared.extensionStatusText
+            keepAliveToggleSubtitle.text = "\(monitorStatus) • Báo khi khóa màn & mở app (nền 2h)"
             keepAliveToggleBadge.text = "  Đang bật  "
             keepAliveToggleBadge.backgroundColor = .systemGreen
         } else {
