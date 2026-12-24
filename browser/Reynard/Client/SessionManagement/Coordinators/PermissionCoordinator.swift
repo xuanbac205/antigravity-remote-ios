@@ -5,6 +5,7 @@
 //  Created by Minh Ton on 31/5/26.
 //
 
+import AVFoundation
 import Foundation
 import GeckoView
 
@@ -123,6 +124,9 @@ final class PermissionCoordinator: NSObject, PermissionEmbedderDelegate {
         }
         
         if requestedPermissions.allSatisfy({ permissionStore.resolvedAction(for: $0, host: request.host, session: session) == .allowed }) {
+            if request.audioRequested {
+                return await prepareSystemMicrophoneIfNeeded()
+            }
             return true
         }
         
@@ -143,7 +147,51 @@ final class PermissionCoordinator: NSObject, PermissionEmbedderDelegate {
             applyPermission(action, to: permission, uri: request.uri, privateMode: session.isPrivateMode)
         }
         
-        return allowed
+        guard allowed else {
+            return false
+        }
+        
+        if request.audioRequested {
+            return await prepareSystemMicrophoneIfNeeded()
+        }
+        return true
+    }
+    
+    // MARK: - System Microphone Setup
+    
+    private func prepareSystemMicrophoneIfNeeded() async -> Bool {
+        let session = AVAudioSession.sharedInstance()
+        let granted: Bool
+        switch session.recordPermission {
+        case .granted:
+            granted = true
+        case .denied:
+            granted = false
+        case .undetermined:
+            granted = await withCheckedContinuation { continuation in
+                session.requestRecordPermission { allowed in
+                    continuation.resume(returning: allowed)
+                }
+            }
+        @unknown default:
+            granted = false
+        }
+        
+        guard granted else {
+            return false
+        }
+        
+        do {
+            try session.setCategory(
+                .playAndRecord,
+                mode: .default,
+                options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP, .mixWithOthers]
+            )
+            try session.setActive(true)
+        } catch {
+            NSLog("Failed to activate playAndRecord audio session for microphone: %@", "\(error)")
+        }
+        return true
     }
     
     // MARK: - Permission Resolution

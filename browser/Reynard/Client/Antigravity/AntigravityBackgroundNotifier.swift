@@ -205,7 +205,9 @@ final class AntigravityBackgroundNotifier: NSObject, AddonMessageDelegate {
         
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            if session.category != .playAndRecord {
+                try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            }
             try session.setActive(true)
             
             if audioPlayer == nil {
