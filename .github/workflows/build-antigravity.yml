@@ -19,7 +19,7 @@ concurrency:
 jobs:
   build:
     name: Build TrollStore (.tipa)
-    runs-on: xcode-27
+    runs-on: macos-26-intel
     defaults:
       run:
         shell: bash
@@ -32,7 +32,7 @@ jobs:
       - name: Set up Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: '27.2'
+          xcode-version: '26.6'
 
       - name: Install Rust for iOS
         uses: dtolnay/rust-toolchain@stable
@@ -67,7 +67,33 @@ jobs:
         run: ./tools/ci/prepare-prebuilt-gecko.sh standard
 
       - name: Install ldid
-        run: brew install ldid
+        run: |
+          LDID_TAG="v2.1.5-procursus8"
+          case "$(uname -m)" in
+            x86_64)
+              LDID_ASSET="ldid_macosx_x86_64"
+              LDID_SHA256="d15baf446b7908b202210f3d852e8ba794c6fba4d7f83fe55f9db89b2a2ff9f6"
+              ;;
+            arm64)
+              LDID_ASSET="ldid_macosx_arm64"
+              LDID_SHA256="99b8c3052c188184e259b9c512f8ceb7c40ca89e44c99bb96b38c4bd635ff4df"
+              ;;
+            *)
+              echo "Unsupported architecture: $(uname -m)" >&2
+              exit 1
+              ;;
+          esac
+          LDID_BIN_DIR="$RUNNER_TEMP/bin"
+          LDID_BIN="$LDID_BIN_DIR/ldid"
+          mkdir -p "$LDID_BIN_DIR"
+          curl -fsSL --retry 5 --retry-delay 4 --retry-all-errors \
+            -o "$LDID_BIN" \
+            "https://github.com/ProcursusTeam/ldid/releases/download/${LDID_TAG}/${LDID_ASSET}"
+          echo "${LDID_SHA256}  ${LDID_BIN}" | shasum -a 256 -c -
+          chmod 0755 "$LDID_BIN"
+          echo "$LDID_BIN_DIR" >> "$GITHUB_PATH"
+          file "$LDID_BIN"
+          "$LDID_BIN"
 
       - name: Build Antigravity archive
         run: ./tools/release/build-app.sh --no-signing

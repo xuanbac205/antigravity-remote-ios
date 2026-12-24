@@ -141,18 +141,24 @@ final class PermissionCoordinator: NSObject, PermissionEmbedderDelegate {
             for: session
         )
         onPromptFinished?(session)
-        let action: SitePermissionAction = allowed ? .allowed : .blocked
-        for permission in requestedPermissions {
-            permissionStore.scheduleActionUpdate(action, for: permission, host: request.host, session: session)
-            applyPermission(action, to: permission, uri: request.uri, privateMode: session.isPrivateMode)
-        }
-        
         guard allowed else {
+            for permission in requestedPermissions {
+                permissionStore.scheduleActionUpdate(.blocked, for: permission, host: request.host, session: session)
+                applyPermission(.blocked, to: permission, uri: request.uri, privateMode: session.isPrivateMode)
+            }
             return false
         }
         
         if request.audioRequested {
-            return await prepareSystemMicrophoneIfNeeded()
+            let microphoneReady = await prepareSystemMicrophoneIfNeeded()
+            guard microphoneReady else {
+                return false
+            }
+        }
+        
+        for permission in requestedPermissions {
+            permissionStore.scheduleActionUpdate(.allowed, for: permission, host: request.host, session: session)
+            applyPermission(.allowed, to: permission, uri: request.uri, privateMode: session.isPrivateMode)
         }
         return true
     }
@@ -160,19 +166,15 @@ final class PermissionCoordinator: NSObject, PermissionEmbedderDelegate {
     // MARK: - System Microphone Setup
     
     private func prepareSystemMicrophoneIfNeeded() async -> Bool {
-        let session = AVAudioSession.sharedInstance()
         let granted: Bool
-        switch session.recordPermission {
-        case .granted:
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized:
             granted = true
-        case .denied:
+        case .denied,
+                .restricted:
             granted = false
-        case .undetermined:
-            granted = await withCheckedContinuation { continuation in
-                session.requestRecordPermission { allowed in
-                    continuation.resume(returning: allowed)
-                }
-            }
+        case .notDetermined:
+            granted = await AVCaptureDevice.requestAccess(for: .audio)
         @unknown default:
             granted = false
         }
@@ -181,11 +183,12 @@ final class PermissionCoordinator: NSObject, PermissionEmbedderDelegate {
             return false
         }
         
+        let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(
                 .playAndRecord,
                 mode: .default,
-                options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP, .mixWithOthers]
+                options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP, .mixWithOthers]
             )
             try session.setActive(true)
         } catch {

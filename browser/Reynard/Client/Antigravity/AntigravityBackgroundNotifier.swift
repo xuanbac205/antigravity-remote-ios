@@ -27,6 +27,7 @@ final class AntigravityBackgroundNotifier: NSObject, AddonMessageDelegate {
     private var isExtensionInstalled = false
     private var observers: [NSObjectProtocol] = []
     private var audioPlayer: AVAudioPlayer?
+    private var isKeepAliveActive = false
     private var backgroundGuardTask: UIBackgroundTaskIdentifier = .invalid
     private var maxDurationWorkItem: DispatchWorkItem?
     private var lastFallbackNotificationAt: Date = .distantPast
@@ -111,16 +112,6 @@ final class AntigravityBackgroundNotifier: NSObject, AddonMessageDelegate {
         
         observers.append(
             center.addObserver(
-                forName: UIApplication.willResignActiveNotification,
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
-                self?.startBackgroundAudioKeepAliveIfNeeded()
-            }
-        )
-        
-        observers.append(
-            center.addObserver(
                 forName: UIApplication.didEnterBackgroundNotification,
                 object: nil,
                 queue: .main
@@ -156,8 +147,11 @@ final class AntigravityBackgroundNotifier: NSObject, AddonMessageDelegate {
                 queue: .main
             ) { [weak self] _ in
                 guard let self else { return }
+                self.isKeepAliveActive = false
+                self.maxDurationWorkItem?.cancel()
+                self.maxDurationWorkItem = nil
                 self.audioPlayer = nil
-                if UIApplication.shared.applicationState != .active {
+                if UIApplication.shared.applicationState == .background {
                     self.startBackgroundAudioKeepAliveIfNeeded()
                 }
             }
@@ -173,7 +167,7 @@ final class AntigravityBackgroundNotifier: NSObject, AddonMessageDelegate {
                 self.syncGeckoPreferences()
                 if AntigravityRemoteConfig.isBackgroundKeepAliveEnabled {
                     WebNotificationController.shared.requestAuthorizationIfNeeded()
-                    if UIApplication.shared.applicationState != .active {
+                    if UIApplication.shared.applicationState == .background {
                         self.startBackgroundAudioKeepAliveIfNeeded()
                     }
                 } else {
@@ -205,7 +199,7 @@ final class AntigravityBackgroundNotifier: NSObject, AddonMessageDelegate {
         
         do {
             let session = AVAudioSession.sharedInstance()
-            if session.category != .playAndRecord {
+            if !(session.category == .playAndRecord && !session.currentRoute.inputs.isEmpty) {
                 try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
             }
             try session.setActive(true)
@@ -218,26 +212,44 @@ final class AntigravityBackgroundNotifier: NSObject, AddonMessageDelegate {
                 audioPlayer = player
             }
             
-            if audioPlayer?.isPlaying == false {
-                audioPlayer?.play()
+            let isPlaying: Bool
+            if let player = audioPlayer {
+                isPlaying = player.isPlaying || player.play()
+            } else {
+                isPlaying = false
             }
             
-            scheduleMaxDurationSafetyStop()
+            isKeepAliveActive = isPlaying
+            if isPlaying {
+                scheduleMaxDurationSafetyStop()
+            } else {
+                maxDurationWorkItem?.cancel()
+                maxDurationWorkItem = nil
+            }
         } catch {
+            isKeepAliveActive = false
+            maxDurationWorkItem?.cancel()
+            maxDurationWorkItem = nil
             NSLog("Failed to start background keep-alive audio session: %@", "\(error)")
         }
     }
     
     func stopBackgroundAudioKeepAlive(deactivateAudioSession: Bool) {
+        let wasKeepAliveActive = isKeepAliveActive
+        isKeepAliveActive = false
+        
         maxDurationWorkItem?.cancel()
         maxDurationWorkItem = nil
         
         audioPlayer?.stop()
         endBackgroundGuardTask()
         
+        let session = AVAudioSession.sharedInstance()
         if deactivateAudioSession,
+           wasKeepAliveActive,
+           session.currentRoute.inputs.isEmpty,
            SystemMediaSession.shared.selectedSnapshot?.playbackState != .playing {
-            try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+            try? session.setActive(false, options: [.notifyOthersOnDeactivation])
         }
     }
     
@@ -268,12 +280,18 @@ final class AntigravityBackgroundNotifier: NSObject, AddonMessageDelegate {
         }
         
         switch type {
+        case .began:
+            isKeepAliveActive = false
+            maxDurationWorkItem?.cancel()
+            maxDurationWorkItem = nil
         case .ended:
+            let session = AVAudioSession.sharedInstance()
             if AntigravityRemoteConfig.isBackgroundKeepAliveEnabled,
-               UIApplication.shared.applicationState != .active {
+               UIApplication.shared.applicationState == .background,
+               !(session.category == .playAndRecord && !session.currentRoute.inputs.isEmpty) {
                 startBackgroundAudioKeepAliveIfNeeded()
             }
-        default:
+        @unknown default:
             break
         }
     }

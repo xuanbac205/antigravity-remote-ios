@@ -31,11 +31,13 @@ Mở link sau bằng Safari trên iPhone/iPad đã cài TrollStore (bật *URL S
 apple-magnifier://install?url=https://github.com/xuanbac205/antigravity-remote-ios/releases/latest/download/AntigravityRemote-TrollStore.tipa
 ```
 
+> **Lưu ý micro (Microphone):** Trên TrollStore, nếu không thấy mục bật/tắt Microphone trong *Cài đặt iOS*, hãy mở TrollStore → chọn **Antigravity** → chuyển **Switch Registration** sang **User** (**User Registration**) rồi cấp quyền micro (xem [reynard-browser#591](https://github.com/minh-ton/reynard-browser/issues/591)).
+
 ---
 
 ## Quy trình build (GitHub Actions ~5 phút)
 
-Thay vì biên dịch lại toàn bộ mã nguồn Firefox C++/Rust (mất ~15 giờ), workflow [build-antigravity.yml](.github/workflows/build-antigravity.yml) chạy `tools/ci/prepare-prebuilt-gecko.sh` để tái sử dụng trực tiếp runtime Gecko 162.0 (`arm64`) đã biên dịch sẵn từ bản phát hành `0.25.1` của Reynard, kết hợp tái tạo bộ header C/Objective-C++ tương ứng rồi biên dịch tầng app Swift bằng Xcode 27.2.
+Thay vì biên dịch lại toàn bộ mã nguồn Firefox C++/Rust (mất ~15 giờ), workflow [build-antigravity.yml](.github/workflows/build-antigravity.yml) chạy `tools/ci/prepare-prebuilt-gecko.sh` để tái sử dụng trực tiếp runtime Gecko 162.0 (`arm64`) đã biên dịch sẵn từ bản phát hành `0.25.1` của Reynard, kết hợp tái tạo bộ header C/Objective-C++ tương ứng rồi biên dịch tầng app Swift bằng Xcode 26.6.
 
 ---
 
